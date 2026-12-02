@@ -4,6 +4,10 @@
 # This file is part of Mochi, licensed under the GNU AGPL v3 with the
 # Mochi Application Interface Exception - see license.txt and license-exception.md.
 
+# How many of a notification's latest counted events a new one is checked
+# against, so one already counted is not counted or delivered again.
+RECENT = 20
+
 ROW_KEYS = {
 	"categories": ["id"],
 	"topics": ["app", "topic", "object"],
@@ -28,6 +32,14 @@ def row_remove(table, where, args):
 	mochi.db.execute('delete from "' + table + '" where (' + where + ")", *args)
 
 def database_upgrade(version):
+	if version == 6:
+		# The events a row has counted lately, not only the last: one sender
+		# alternating two of its events had each counted and delivered again.
+		columns = []
+		for column in mochi.db.table("notifications"):
+			columns.append(column["name"])
+		if "events" not in columns:
+			mochi.db.execute("alter table notifications add column events text not null default ''")
 	if version == 5:
 		# push_pending -> queue, and its event_id column -> event: both are
 		# glued/abbreviated names on storage the drain envelope mirrors. The
@@ -122,6 +134,7 @@ def database_create():
 		read integer not null default 0,
 		fixed integer not null default 0,
 		event text not null default '',
+		events text not null default '',
 		unique ( app, topic, object )
 	)""")
 	mochi.db.execute("create index if not exists notifications_created on notifications(created)")
@@ -320,6 +333,14 @@ def app_paths():
 			paths[entry["id"]] = served[0]
 	return paths
 
+def notification_recent(row):
+	"""A row's latest counted events, oldest first, as kept in a JSON list;
+	for a row from before they were kept, its last event."""
+	recent = json.decode(row["events"], None) if row["events"] else None
+	if type(recent) != "list":
+		recent = [row["event"]] if row["event"] else []
+	return [e for e in recent if type(e) == "string" and e]
+
 def function_list(context, surface="", device=""):
 	# The bell asks here on every page load and is, for many people, the only
 	# list they open, so expiry runs here as on the notifications page:
@@ -331,6 +352,8 @@ def function_list(context, surface="", device=""):
 	paths = app_paths()
 	for row in rows:
 		row["path"] = paths.get(row["app"], "")
+		# What the roll-up counted is its own bookkeeping, never shown.
+		row.pop("events", None)
 	return rows
 
 # One notification by its id, as list answers it, or None: for a caller
@@ -338,7 +361,10 @@ def function_list(context, surface="", device=""):
 def function_get(context, id=""):
 	if not id:
 		return None
-	return mochi.db.row("select * from notifications where id=?", id)
+	row = mochi.db.row("select * from notifications where id=?", id)
+	if row:
+		row.pop("events", None)
+	return row
 
 def function_read(context, id):
 	now = mochi.time.now()
@@ -716,18 +742,33 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 	# Roll up onto the existing (app, topic, object) row so the id stays stable;
 	# otherwise insert keyed by event when supplied.
 	existing_notif = mochi.db.row(
-		"select id, read, event from notifications where app = ? and topic = ? and object = ?",
+		"select id, read, event, events from notifications where app = ? and topic = ? and object = ?",
 		app, topic, object
 	)
+	key = (app + ":" + event) if event else ""
 	if existing_notif:
 		notif_id = existing_notif["id"]
 		kind = "update"
+		# The row's latest counted events. Until the row is read, one already
+		# among them is a replay, whatever came between; once it is read, only
+		# its last event is, so an event counted before the read notifies
+		# again.
+		recent = notification_recent(existing_notif)
+		window = [existing_notif["event"]] if existing_notif["read"] else recent
 		if count != None:
+			# A read row starts afresh here too: what was counted before the
+			# read is no replay once the row is unread again.
+			if existing_notif["read"]:
+				recent = [existing_notif["event"]] if existing_notif["event"] else []
 			mochi.db.execute(
-				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=?, fixed=1 where id=?",
-				title, body, content, url, sender, now, count, notif_id
+				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=?, fixed=1, events=? where id=?",
+				title, body, content, url, sender, now, count, json.encode(recent), notif_id
 			)
-		elif event and existing_notif["event"] == (app + ":" + event):
+		elif key and key != existing_notif["event"] and key in window:
+			# An earlier event of the row's, replayed: counted already, and not
+			# what the row now shows, so nothing changes.
+			return 1
+		elif key and existing_notif["event"] == key:
 			# Already counted this event. A replay must still refresh the
 			# content - the sender may be repairing it - but must not advance
 			# the unread count again, and must not re-deliver: core's email,
@@ -740,9 +781,15 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 				title, body, content, url, sender, now, notif_id
 			)
 		else:
+			# Counted afresh after a read, with or without an event: the
+			# window then holds only what is counted from here on.
+			if existing_notif["read"]:
+				recent = [key] if key else []
+			elif key:
+				recent = (recent + [key])[-RECENT:]
 			mochi.db.execute(
-				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=case when read != 0 then 1 else count + 1 end, fixed=0, event=? where id=?",
-				title, body, content, url, sender, now, (app + ":" + event) if event else "", notif_id
+				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=case when read != 0 then 1 else count + 1 end, fixed=0, event=?, events=? where id=?",
+				title, body, content, url, sender, now, key, json.encode(recent), notif_id
 			)
 	else:
 		# Key the row by the caller's event id, namespaced by the sending app
@@ -750,10 +797,9 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		notif_id = (app + ":" + event) if event else mochi.uid()
 		kind = "insert"
 		mochi.db.execute(
-			"insert or ignore into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+			"insert or ignore into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
 			notif_id, app, topic, object, title, body, content, url, sender,
-			count if count != None else 1, now, 1 if count != None else 0,
-			(app + ":" + event) if event else ""
+			count if count != None else 1, now, 1 if count != None else 0, key, json.encode([key]) if key else ""
 		)
 		# The insert is ignored when the id already keys another row (the
 		# same app reusing an event id under a different topic or object).
@@ -762,10 +808,9 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		if not mochi.db.exists("select 1 from notifications where id = ? and topic = ? and object = ?", notif_id, topic, object):
 			notif_id = mochi.uid()
 			mochi.db.execute(
-				"insert into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+				"insert into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
 				notif_id, app, topic, object, title, body, content, url, sender,
-				count if count != None else 1, now, 1 if count != None else 0,
-				(app + ":" + event) if event else ""
+				count if count != None else 1, now, 1 if count != None else 0, key, json.encode([key]) if key else ""
 			)
 
 	# Fire the commit hook for the write: it emits the websocket event and,
