@@ -740,8 +740,13 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 	content = title + ": " + body
 
 	# Roll up onto the existing (app, topic, object) row so the id stays stable;
-	# otherwise insert keyed by event when supplied.
-	existing_notif = mochi.db.row(
+	# otherwise insert keyed by event when supplied. The row is read and
+	# written in one transaction, which takes the database's write lock as it
+	# begins: sends for one row arriving together each see what the one
+	# before wrote, so neither loses the other's event from the window, nor
+	# do two copies of one event both count it and both deliver.
+	tx = mochi.db.transaction()
+	existing_notif = tx.row(
 		"select id, read, event, events from notifications where app = ? and topic = ? and object = ?",
 		app, topic, object
 	)
@@ -760,13 +765,14 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 			# read is no replay once the row is unread again.
 			if existing_notif["read"]:
 				recent = [existing_notif["event"]] if existing_notif["event"] else []
-			mochi.db.execute(
+			tx.execute(
 				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=?, fixed=1, events=? where id=?",
 				title, body, content, url, sender, now, count, json.encode(recent), notif_id
 			)
 		elif key and key != existing_notif["event"] and key in window:
 			# An earlier event of the row's, replayed: counted already, and not
 			# what the row now shows, so nothing changes.
+			tx.rollback()
 			return 1
 		elif key and existing_notif["event"] == key:
 			# Already counted this event. A replay must still refresh the
@@ -776,7 +782,7 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 			# a second fire is a second message in the user's mailbox. "refresh"
 			# reaches the hook's websocket write and stops before the fan-out.
 			kind = "refresh"
-			mochi.db.execute(
+			tx.execute(
 				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=? where id=?",
 				title, body, content, url, sender, now, notif_id
 			)
@@ -787,7 +793,7 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 				recent = [key] if key else []
 			elif key:
 				recent = (recent + [key])[-RECENT:]
-			mochi.db.execute(
+			tx.execute(
 				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=case when read != 0 then 1 else count + 1 end, fixed=0, event=?, events=? where id=?",
 				title, body, content, url, sender, now, key, json.encode(recent), notif_id
 			)
@@ -796,7 +802,7 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		# so two apps notifying about the same source row cannot collide.
 		notif_id = (app + ":" + event) if event else mochi.uid()
 		kind = "insert"
-		mochi.db.execute(
+		tx.execute(
 			"insert or ignore into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
 			notif_id, app, topic, object, title, body, content, url, sender,
 			count if count != None else 1, now, 1 if count != None else 0, key, json.encode([key]) if key else ""
@@ -805,13 +811,14 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		# same app reusing an event id under a different topic or object).
 		# Firing the hook for that id would redeliver the other row and this
 		# notification would be silently lost - fall back to a fresh uid.
-		if not mochi.db.exists("select 1 from notifications where id = ? and topic = ? and object = ?", notif_id, topic, object):
+		if not tx.exists("select 1 from notifications where id = ? and topic = ? and object = ?", notif_id, topic, object):
 			notif_id = mochi.uid()
-			mochi.db.execute(
+			tx.execute(
 				"insert into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
 				notif_id, app, topic, object, title, body, content, url, sender,
 				count if count != None else 1, now, 1 if count != None else 0, key, json.encode([key]) if key else ""
 			)
+	tx.commit()
 
 	# Fire the commit hook for the write: it emits the websocket event and,
 	# for unread rows, fans out external deliveries (account push, email,
