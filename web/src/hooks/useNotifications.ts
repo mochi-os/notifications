@@ -11,21 +11,11 @@ import {
   useQueryWithError,
   type NotificationFrame,
 } from '@mochi/web'
-import {
-  notificationsApi,
-  type NotificationsListResponse,
-} from '@/api/notifications'
-
-const notificationKeys = {
-  all: () => ['notifications'] as const,
-  list: () => [...notificationKeys.all(), 'list'] as const,
-}
+import { notificationsApi } from '@/api/notifications'
+import { notificationKeys, notificationsQuery } from '@/lib/queries'
 
 export const useNotificationsQuery = () =>
-  useQueryWithError<NotificationsListResponse, Error>({
-    queryKey: notificationKeys.list(),
-    queryFn: () => notificationsApi.list(),
-  })
+  useQueryWithError(notificationsQuery())
 
 // The page's own notifications socket, opened with this page's token. Core
 // delivers the notifications app's frames only to connections a token for that
