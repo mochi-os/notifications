@@ -1622,10 +1622,6 @@ msgstr "Mana lugarkuna tarisqachu"
 msgid "No results found"
 msgstr "Manam ima tarikunchu"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "No results found."
-msgstr "Mana resultadokuna tarisqachu."
-
 #: src/components/rss-dialog.tsx
 msgid "No RSS feeds yet"
 msgstr "Manaraq RSS feedkuna"
@@ -2095,7 +2091,6 @@ msgstr "Waqaychachkan..."
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/search-entity-page.tsx
-#: ../../../lib/web/src/components/search.tsx
 msgid "Search"
 msgstr "Maskay"
 
@@ -2468,10 +2463,6 @@ msgstr "Atichaw"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Type"
 msgstr "Layan"
-
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "Type a command or search"
-msgstr "Comandota qillqay utaq maskay"
 
 #: ../../../lib/web/src/components/game/game-chat-input.tsx
 msgid "Type a message"

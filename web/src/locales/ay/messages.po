@@ -1622,10 +1622,6 @@ msgstr "Chiqanak jan jikxatasiti"
 msgid "No results found"
 msgstr "Janiw resultadonakax jikxatasiti"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "No results found."
-msgstr "Jan resultadonak jikxatasiti."
-
 #: src/components/rss-dialog.tsx
 msgid "No RSS feeds yet"
 msgstr "Janïr RSS feednakax utjkiti"
@@ -2095,7 +2091,6 @@ msgstr "Imaski..."
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/search-entity-page.tsx
-#: ../../../lib/web/src/components/search.tsx
 msgid "Search"
 msgstr "Thaqhama"
 
@@ -2468,10 +2463,6 @@ msgstr "Martes"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Type"
 msgstr "Kasta"
-
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "Type a command or search"
-msgstr "Mä comando qillqam jan ukax thaqham"
 
 #: ../../../lib/web/src/components/game/game-chat-input.tsx
 msgid "Type a message"

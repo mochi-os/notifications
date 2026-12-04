@@ -1622,10 +1622,6 @@ msgstr "Վայրեր չեն գտնվել"
 msgid "No results found"
 msgstr "Արդյունքներ չեն գտնվել"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "No results found."
-msgstr "Արդյունքներ չեն գտնվել։"
-
 #: src/components/rss-dialog.tsx
 msgid "No RSS feeds yet"
 msgstr "Դեռ չկան RSS հոսքեր"
@@ -2095,7 +2091,6 @@ msgstr "Պահպանում..."
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/search-entity-page.tsx
-#: ../../../lib/web/src/components/search.tsx
 msgid "Search"
 msgstr "Որոնել"
 
@@ -2468,10 +2463,6 @@ msgstr "Երեքշաբթի"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Type"
 msgstr "Տեսակ"
-
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "Type a command or search"
-msgstr "Մուտքագրեք հրաման կամ որոնեք"
 
 #: ../../../lib/web/src/components/game/game-chat-input.tsx
 msgid "Type a message"
