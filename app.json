@@ -15,7 +15,7 @@
 	"require": {"version": {"minimum": "2.0.20"}},
 
 	"database": {
-		"schema": 6,
+		"schema": 7,
 		"file": "notifications.db",
 		"create": {"function": "database_create"},
 		"upgrade": {"function": "database_upgrade"},
@@ -82,6 +82,9 @@
 		"accounts/list": {"function": "function_accounts_list", "permission": "accounts/read"},
 		"accounts/add": {"function": "function_accounts_add", "permission": "accounts/write"},
 		"accounts/remove": {"function": "function_accounts_remove", "permission": "accounts/write"},
+		// Core calls it as the server once an account row is gone; neither a
+		// permission nor open, so no other app can.
+		"accounts/removed": {"function": "function_accounts_removed"},
 		"push/register": {"function": "function_push_register", "permission": "notifications/send"}
 	}
 }

@@ -8,6 +8,23 @@
 # against, so one already counted is not counted or delivered again.
 RECENT = 20
 
+# development(name, default) -> value: what a test sets for name on a
+# development server (mochi.development.value); default everywhere else, and
+# on a core from before it.
+def development(name, default):
+	return mochi.development.value(name, default) if hasattr(mochi, "development") else default
+
+# development_held(topic): on a development server, a send of a notification
+# of the topic a test names as "hold/send" waits three seconds between
+# reading its row and writing it, holding the race window open for sends of
+# the row arriving together. Nothing unless set.
+def development_held(topic):
+	held = development("hold/send", "")
+	if held and held == topic:
+		begun = mochi.time.now()
+		while mochi.time.now() - begun < 3:
+			pass
+
 ROW_KEYS = {
 	"categories": ["id"],
 	"topics": ["app", "topic", "object"],
@@ -31,7 +48,63 @@ def row_set(table, where, args, updates):
 def row_remove(table, where, args):
 	mochi.db.execute('delete from "' + table + '" where (' + where + ")", *args)
 
+def text_cut(text, length):
+	"""text cut to at most length characters, never inside one: a Starlark
+	slice counts bytes, and in any script but Latin ends inside a character,
+	which every surface then shows as a replacement mark. A core before
+	mochi.text.cut takes the first length code points, which lie within the
+	first four times as many bytes."""
+	if hasattr(mochi.text, "cut"):
+		return mochi.text.cut(text, length)
+	return "".join(list(text[:4 * length].codepoints())[:length])
+
+def apps_schema_create():
+	"""The display name each app had when it last sent, shown for its rows
+	once it is no longer installed (app_name)."""
+	mochi.db.execute("create table if not exists apps ( id text not null primary key, name text not null default '' )")
+
+def app_name_keep(app):
+	"""Keep the sending app's display name, where it is not yet kept."""
+	if not app or mochi.db.exists("select 1 from apps where id=?", app):
+		return
+	for entry in mochi.app.list():
+		if entry["id"] == app and entry.get("name"):
+			mochi.db.execute("insert or replace into apps ( id, name ) values ( ?, ? )", app, entry["name"])
+			return
+
+def app_names():
+	"""The installed apps' display names, by id and by path."""
+	names = {}
+	for entry in mochi.app.list():
+		names[entry["id"]] = entry["name"]
+		for path in entry.get("paths", []):
+			names[path] = entry["name"]
+	return names
+
+def app_name(names, id):
+	"""The name a row's app is shown by: as it is installed, else as it was
+	when it last sent, else that it was removed - never its id, which for a
+	published app is a 50-character entity id."""
+	if id in names:
+		return names[id]
+	row = mochi.db.row("select name from apps where id=?", id)
+	if row and row["name"]:
+		names[id] = row["name"]
+	else:
+		names[id] = mochi.app.label("notifications.app.removed")
+	return names[id]
+
 def database_upgrade(version):
+	if version == 7:
+		# Each app's display name as it last sent, for its rows once it is
+		# removed. The apps installed now are named from the start.
+		apps_schema_create()
+		installed = {}
+		for entry in mochi.app.list():
+			installed[entry["id"]] = entry["name"]
+		for row in mochi.db.rows("select distinct app from topics where app != '' union select distinct app from notifications where app != ''") or []:
+			if installed.get(row["app"]):
+				mochi.db.execute("insert or ignore into apps ( id, name ) values ( ?, ? )", row["app"], installed[row["app"]])
 	if version == 6:
 		# The events a row has counted lately, not only the last: one sender
 		# alternating two of its events had each counted and delivered again.
@@ -184,6 +257,7 @@ def database_create():
 	mochi.db.execute("create index if not exists queue_created on queue(account, created)")
 
 	maintenance_schema_create()
+	apps_schema_create()
 
 	seed_categories()
 
@@ -478,12 +552,7 @@ def action_rss(a):
 			from notifications order by created desc limit 100
 		""")
 
-	all_apps = mochi.app.list()
-	names = {}
-	for entry in all_apps:
-		names[entry["id"]] = entry["name"]
-		for path in entry.get("paths", []):
-			names[path] = entry["name"]
+	names = app_names()
 	server_name = mochi.app.label("notifications.app.server")
 
 	a.header("Content-Type", "application/rss+xml; charset=utf-8")
@@ -503,7 +572,7 @@ def action_rss(a):
 		if row["app"] == "":
 			label = server_name
 		else:
-			label = names.get(row["app"], row["app"].capitalize())
+			label = app_name(names, row["app"])
 		# topic is a machine key ("invite/received"); headline only when title is
 		# empty.
 		title = label + ": " + (row["title"] if row["title"] else row["topic"])
@@ -542,7 +611,8 @@ def provider_get(type):
 # providers, list, get, add, update, verify, vapid - is the settings app's,
 # which reaches mochi.account.* directly and proxies the notification parts
 # through this app's service functions. This route stays because the Android
-# client calls it directly to drop a dead push account.
+# client calls it directly to drop a dead push account; -/push/accounts/remove
+# is the same action, kept until every Android client calls this one.
 
 def action_accounts_remove(a):
 	# Account ids are mochi.uid() text since the integer-id re-keying; only
@@ -552,14 +622,7 @@ def action_accounts_remove(a):
 	if not id or len(id) > 64:
 		a.error.label(400, "errors.invalid_id")
 		return
-
-	# Also remove from all categories' destinations and drop any queued
-	# push rows - otherwise unscoped drains keep serving the dead account's
-	# payloads until the 7-day TTL.
-	row_remove("destinations", "type = 'account' and target = ?", [id])
-	mochi.db.execute("delete from queue where account = ?", id)
-	result = mochi.account.remove(id)
-	return {"data": result}
+	return {"data": function_accounts_remove(None, id=id) or {}}
 
 def add_destination_to_categories(type, target):
 	# Add this destination to every category except "0" (No notifications)
@@ -605,13 +668,14 @@ def action_rss_create(a):
 		return a.error.label(500, "errors.failed_to_create_token")
 	now = mochi.time.now()
 
-	enabled = 1 if existing else 0
-	mochi.db.execute("insert into rss (id, name, token, created, enabled) values (?, ?, ?, ?, ?)", id, name, token, now, enabled)
+	# enabled is whether the feed serves, and a new feed does: existing says
+	# only whether it joins the categories there are.
+	mochi.db.execute("insert into rss (id, name, token, created, enabled) values (?, ?, ?, ?, 1)", id, name, token, now)
 
 	if existing:
 		add_destination_to_categories("rss", id)
 
-	return {"data": {"id": id, "name": name, "token": token, "created": now, "enabled": enabled}}
+	return {"data": {"id": id, "name": name, "token": token, "created": now, "enabled": 1}}
 
 def action_rss_delete(a):
 	id = a.input("id", "").strip()
@@ -668,7 +732,9 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 	app = context.get("app", "")
 	if not app and not context.get("_server", False):
 		return 0
-	if not title or not body:
+	# A title alone is a notification: the row, the frame and every delivery
+	# carry an empty body, and every surface shows the content.
+	if not title:
 		return 0
 
 	# topic, object and event come from the calling app, so a non-string one
@@ -688,11 +754,11 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		if type(value) != "string":
 			return 0
 
-	title = title[:256]
-	body = body[:2048]
-	label = label[:256]
-	name = name[:256]
-	sender = sender[:256]
+	title = text_cut(title, 256)
+	body = text_cut(body, 2048)
+	label = text_cut(label, 256)
+	name = text_cut(name, 256)
+	sender = text_cut(sender, 256)
 	# A truncated URL is broken anyway; degrade to none.
 	if len(url) > 2048:
 		url = ""
@@ -732,12 +798,15 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		if name and name != row["name"]:
 			row_set("topics", "app = ? and topic = ? and object = ?", [app, topic, object], {"name": name})
 
+	# The app is named by its rows after it is removed as it was when it sent.
+	app_name_keep(app)
+
 	# "0" = No notifications: drop
 	if category == "0":
 		return 0
 
 	now = mochi.time.now()
-	content = title + ": " + body
+	content = title + ": " + body if body else title
 
 	# Roll up onto the existing (app, topic, object) row so the id stays stable;
 	# otherwise insert keyed by event when supplied. The row is read and
@@ -751,6 +820,7 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		app, topic, object
 	)
 	key = (app + ":" + event) if event else ""
+	development_held(topic)
 	if existing_notif:
 		notif_id = existing_notif["id"]
 		kind = "update"
@@ -760,14 +830,27 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		# again.
 		recent = notification_recent(existing_notif)
 		window = [existing_notif["event"]] if existing_notif["read"] else recent
-		if count != None:
+		if count != None and key and (key == existing_notif["event"] or key in window):
+			# A state-style send of an event already counted, retried: its
+			# content and state are refreshed, as an event-style replay's are,
+			# but the row stays as read as it was and nothing is delivered
+			# again.
+			kind = "refresh"
+			tx.execute(
+				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, count=?, fixed=1 where id=?",
+				title, body, content, url, sender, now, count, notif_id
+			)
+		elif count != None:
 			# A read row starts afresh here too: what was counted before the
-			# read is no replay once the row is unread again.
+			# read is no replay once the row is unread again. The event is
+			# kept as an event-style send keeps it, so its retry is known.
 			if existing_notif["read"]:
 				recent = [existing_notif["event"]] if existing_notif["event"] else []
+			if key:
+				recent = (recent + [key])[-RECENT:]
 			tx.execute(
-				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=?, fixed=1, events=? where id=?",
-				title, body, content, url, sender, now, count, json.encode(recent), notif_id
+				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=?, fixed=1, event=?, events=? where id=?",
+				title, body, content, url, sender, now, count, key or existing_notif["event"], json.encode(recent), notif_id
 			)
 		elif key and key != existing_notif["event"] and key in window:
 			# An earlier event of the row's, replayed: counted already, and not
@@ -1030,8 +1113,12 @@ def function_category_delete(context, id=None, reassign=None):
 	if reassign == id:
 		return False
 	# If we're deleting the default, promote the reassign target to be the new
-	# default (can't leave the system without a default).
+	# default (can't leave the system without a default). "No notifications"
+	# cannot be the default, so the default is not deleted into it: every
+	# topic made afterwards would have no category and be delivered nowhere.
 	was_default = mochi.db.exists('select 1 from categories where id = ? and "default" = 1', id)
+	if was_default and reassign == "0":
+		return False
 	row_set("topics", "category = ?", [id], {"category": reassign})
 	row_remove("destinations", "category = ?", [id])
 	row_remove("categories", "id = ?", [id])
@@ -1053,7 +1140,10 @@ def function_category_test(context, id=None):
 		return {"sent": 0, "failed": 0, "total": 0, "web": False}
 	dests = mochi.db.rows("select type, target from destinations where category = ?", id) or []
 	title = mochi.app.label("notifications.body.test")
-	body = mochi.app.label("notifications.body.test_category", name=cat["label"])
+	# The seeded categories are named in the user's language, as the settings
+	# page shows them.
+	display = category_display(id, cat["label"])
+	body = mochi.app.label("notifications.body.test_category", name=display)
 	now = mochi.time.now()
 
 	web = False
@@ -1083,7 +1173,7 @@ def function_category_test(context, id=None):
 		# tab - it is test plumbing, not a subscription.
 		row_merge("topics", {
 			"app": "notifications", "topic": "test", "object": str(id),
-			"name": cat["label"], "label": title, "category": str(id), "created": now,
+			"name": display, "label": title, "category": str(id), "created": now,
 		})
 		# State-style: fixed=1 so the stored count of 1 is shown as-is.
 		row_merge("notifications", {
@@ -1190,18 +1280,14 @@ def function_topic_list(context):
 	rows = mochi.db.rows("select * from topics where not (app = 'notifications' and topic = 'test') order by created desc") or []
 	if not rows:
 		return []
-	names = {}
-	for entry in mochi.app.list():
-		names[entry["id"]] = entry["name"]
-		for path in entry.get("paths", []):
-			names[path] = entry["name"]
+	names = app_names()
 	server = mochi.app.label("notifications.app.server")
 	result = []
 	for row in rows:
 		id = row["app"]
 		row["app"] = {
 			"id": id,
-			"name": server if id == "" else names.get(id, id.capitalize())
+			"name": server if id == "" else app_name(names, id)
 		}
 		result.append(row)
 	return result
@@ -1331,9 +1417,30 @@ def function_accounts_add(context, type="", **fields):
 def function_accounts_remove(context, id=0):
 	if not id:
 		return None
+	account_forget(id)
+	return mochi.account.remove(id)
+
+def account_forget(id):
+	"""What the notifications hold of an account: it leaves every category's
+	destinations, and its queued push rows go, since an unscoped drain would
+	otherwise keep serving the dead account's payloads until the 7-day TTL.
+	Forgetting twice is forgetting once."""
 	row_remove("destinations", "type = 'account' and target = ?", [str(id)])
 	mochi.db.execute("delete from queue where account = ?", str(id))
-	return mochi.account.remove(id)
+
+# Core's word that an account row is gone, from whichever path removed it:
+# mochi.account.remove (function_accounts_remove's among them), a sign-in
+# unlinked, a push destination its service retired, a handle released, a
+# device deleted, the UnifiedPush sweep of year-old accounts. The manifest
+# opens it to no other app, and it answers only core: it forgets the account,
+# whose row core has already removed, and removes nothing again.
+def function_accounts_removed(context, id=""):
+	if type(context) != "dict" or context.get("_server") != True:
+		return False
+	if not id:
+		return False
+	account_forget(id)
+	return True
 
 # The shape core holds a device id to: the client mints a UUID.
 DEVICE_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
@@ -1515,7 +1622,10 @@ def push_setup(context):
 	config_raw = mochi.setting.get("fcm.firebase_config")
 	if not config_raw:
 		return {"transport": "unifiedpush"}
-	config = json.decode(config_raw)
+	# A setting that is not JSON is a configuration this cannot use, as one
+	# without the fields is: the default keeps it from aborting the action for
+	# every Android client on the server.
+	config = json.decode(config_raw, None)
 	if type(config) != "dict":
 		return {"transport": "unifiedpush"}
 	extracted = extract_firebase_config(config)
@@ -1658,12 +1768,9 @@ def push_ack(context, account_events=None, subscription=""):
 # Client-facing action wrappers.
 
 def action_push_accounts_remove(a):
-	"""Remove a push account."""
-	id = a.input("id", "").strip()
-	if not id or len(id) > 64:
-		return a.error.label(400, "errors.invalid_id")
-	result = function_accounts_remove(None, id=id)
-	return {"data": result or {}}
+	"""Remove a push account: -/accounts/remove, under the path Android's push
+	receiver calls. Removed once every Android client calls that one."""
+	return action_accounts_remove(a)
 
 def action_device_register(a):
 	"""Register the calling client's device, or refresh its name. The id is

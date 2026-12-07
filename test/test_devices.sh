@@ -31,9 +31,13 @@ if [ -z "$SESSION" ]; then
     exit 1
 fi
 
+# The session and tokens go to curl in a 0600 config file, off its command
+# line (curl-secret.sh).
+. /home/alistair/mochi/claude/scripts/curl-secret.sh
+
 mint_token() {
     local app="$1"
-    curl -s -X POST -b "session=$SESSION" -H "Content-Type: application/json" \
+    secret_curl -b "session=$SESSION" -- -s -X POST -H "Content-Type: application/json" \
         -d "{\"app\":\"$app\"}" "http://localhost:8081/_/token" \
         | python3 -c "import sys, json; print(json.load(sys.stdin).get('token', ''))"
 }
@@ -49,7 +53,7 @@ settings_curl() {
     local method="$1"
     local path="$2"
     shift 2
-    curl -s -X "$method" -H "Authorization: Bearer $SETTINGS_TOKEN" "$@" \
+    secret_curl -H "Authorization: Bearer $SETTINGS_TOKEN" -- -s -X "$method" "$@" \
         "http://localhost:8081/settings$path"
 }
 
@@ -60,10 +64,10 @@ notifications_curl() {
     local path="$2"
     shift 2
     if [ -n "$DEVICE_HEADER" ]; then
-        curl -s -X "$method" -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" -H "Device: $DEVICE_HEADER" "$@" \
+        secret_curl -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" -- -s -X "$method" -H "Device: $DEVICE_HEADER" "$@" \
             "http://localhost:8081/notifications$path"
     else
-        curl -s -X "$method" -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" "$@" \
+        secret_curl -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" -- -s -X "$method" "$@" \
             "http://localhost:8081/notifications$path"
     fi
 }
@@ -212,10 +216,12 @@ else
 fi
 COUNTED=$(notifications_curl GET "/-/count")
 LISTED=$(notifications_curl GET "/-/list")
-if python3 -c "
-import sys, json
-listed = json.loads(sys.argv[1]); counted = json.loads(sys.argv[2])['data']
-sys.exit(0 if listed['count'] == counted['count'] == len([r for r in listed['data'] if r['read'] == 0]) else 1)" "$LISTED" "$COUNTED" 2>/dev/null; then
+# The list goes on stdin: a user's whole history passes the 128 KB a single
+# argument may hold, and python3 then never starts.
+if printf '%s' "$LISTED" | COUNTED="$COUNTED" python3 -c "
+import sys, json, os
+listed = json.load(sys.stdin); counted = json.loads(os.environ['COUNTED'])['data']
+sys.exit(0 if listed['count'] == counted['count'] == len([r for r in listed['data'] if r['read'] == 0]) else 1)"; then
     pass "Device surface count matches its list"
 else
     fail "Device surface count matches its list" "list=$LISTED count=$COUNTED"
