@@ -1658,10 +1658,6 @@ msgstr "Nenašli sa žiadne miesta"
 msgid "No results found"
 msgstr "Nenašli sa žiadne výsledky"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "No results found."
-msgstr "Nenašli sa žiadne výsledky."
-
 #: src/components/rss-dialog.tsx
 msgid "No RSS feeds yet"
 msgstr "Zatiaľ žiadne RSS kanály"
@@ -2129,7 +2125,6 @@ msgstr "Ukladám..."
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/search-entity-page.tsx
-#: ../../../lib/web/src/components/search.tsx
 msgid "Search"
 msgstr "Hľadať"
 
@@ -2503,10 +2498,6 @@ msgstr "Utorok"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Type"
 msgstr "Typ"
-
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "Type a command or search"
-msgstr "Napíšte príkaz alebo hľadajte"
 
 #: ../../../lib/web/src/components/game/game-chat-input.tsx
 msgid "Type a message"
