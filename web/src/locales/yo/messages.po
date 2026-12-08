@@ -58,7 +58,7 @@ msgstr "{0, plural, one {fáìlì # yípadà} other {àwọn fáìlì # yípadà
 msgid "{0, plural, one {# result} other {# results}}"
 msgstr "{0, plural, one {Èsì #} other {Èsì #}}"
 
-#. placeholder {0}: displayInfo.count
+#. placeholder {0}: displayInfo.rest
 #. placeholder {0}: selectedIds.length
 #. placeholder {0}: unknownIds.length
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -92,10 +92,6 @@ msgstr "{count, plural, one {#ọs} other {#ọs}}"
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
 msgstr "{day}, láti {from} sí {to}"
-
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "{entityLabel} name"
-msgstr "Orúkọ {entityLabel}"
 
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
@@ -256,13 +252,14 @@ msgstr "Gbogbo àlàyé"
 msgid "All day"
 msgstr "Gbogbo ọjọ́"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Allow anyone to search for {entityLabel}"
-msgstr "Gba ẹnikẹ́ni láàyè láti wá {entityLabel}"
-
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Allow sort by"
 msgstr "Jẹ́ kí a tò nípa"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Amber"
+msgstr "Àmbà"
 
 #: ../../../lib/web/src/lib/api-response-interceptors.ts
 msgid "An error occurred"
@@ -382,10 +379,18 @@ msgstr "A ti ṣe àtúnṣe banner"
 msgid "Binary file not shown"
 msgstr "Fáìlì binary kò hàn"
 
-#: ../../../lib/web/src/components/member-list.tsx
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Black"
+msgstr "Dúdú"
+
 #: ../../../lib/web/src/components/member-list.tsx
 msgid "Block {name}"
 msgstr "Dènà {name}"
+
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Block member"
+msgstr "Dènà ọmọ ẹgbẹ́"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -403,6 +408,11 @@ msgstr "A dí ìrìnnà sí ọ̀nà tí a kò gbẹ́kẹ̀lé"
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Blocks"
 msgstr "Dí"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Blue"
+msgstr "Búlúù"
 
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 msgid "Board"
@@ -536,6 +546,7 @@ msgstr "Kilaasi"
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
+#: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
@@ -543,7 +554,6 @@ msgstr "Kilaasi"
 msgid "Clear"
 msgstr "Pa rẹ́"
 
-#: ../../../lib/web/src/components/filter-bar.tsx
 #: src/features/notification/index.tsx
 #: src/features/notification/index.tsx
 msgid "Clear all"
@@ -572,13 +582,9 @@ msgstr "Tì"
 
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
+#: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Close navigation"
 msgstr "Ti ìṣíkiri"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Close panel"
-msgstr "Ti panẹli"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Close panel / cancel"
@@ -671,10 +677,6 @@ msgstr "Kò rí àkóónú."
 msgid "Content not modified"
 msgstr "A kò ṣe àtúnyẹ̀wò àkóónú"
 
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Contextual information and details."
-msgstr "Ìròyìn àti ẹ̀kúnrẹ́rẹ́ ipò."
-
 #: ../../../lib/web/src/components/responsive-confirm-dialog.tsx
 msgid "Continue"
 msgstr "Tẹ̀síwájú"
@@ -746,10 +748,6 @@ msgstr "A kò lè fọwọ́sí pẹ̀lú àkàùntì yẹn. Jọ̀wọ́ gbìy�
 msgid "Create"
 msgstr "Dá"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Create {entityLabel}"
-msgstr "Ṣẹ̀dá {entityLabel}"
-
 #: src/components/rss-dialog.tsx
 #: src/components/rss-dialog.tsx
 msgid "Create feed"
@@ -781,14 +779,15 @@ msgstr "A ṣẹ̀dá {field}"
 msgid "Creating RSS feed..."
 msgstr "Ń ṣẹ̀dá ìfunni RSS..."
 
-#: ../../../lib/web/src/components/map-view.tsx
-msgid "Current location"
-msgstr "Ipò lọ́wọ́lọ́wọ́"
-
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 msgid "Custom"
 msgstr "Àdáni"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Cyan"
+msgstr "Sáyánì"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Dark"
@@ -905,10 +904,6 @@ msgstr "Sọkalẹ̀"
 #: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 msgid "Description"
 msgstr "Àpèjúwe"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Details Panel"
-msgstr "Pánẹ́ẹ̀lì Àwọn Ẹ̀kúnrẹ́rẹ́"
 
 #: ../../../lib/web/src/components/language-picker.tsx
 #: ../../../lib/web/src/components/timezone-select.tsx
@@ -1289,6 +1284,11 @@ msgstr "Lát'ọ̀dọ̀ Theme"
 msgid "Go back"
 msgstr "Padà"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Green"
+msgstr "Ewé"
+
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Group"
 msgstr "Àwùjọ"
@@ -1301,6 +1301,10 @@ msgstr "Ṣàkójọ nípa"
 #: ../../../lib/web/src/features/access/access-list.tsx
 msgid "Group: {0}"
 msgstr "Ẹgbẹ́: {0}"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgid "Hex code"
+msgstr "Kóòdù hex"
 
 #: ../../../lib/web/src/components/audit-timeline.tsx
 msgid "History"
@@ -1488,6 +1492,7 @@ msgid "Members"
 msgstr "Àwọn ọmọ ẹgbẹ́"
 
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
+#: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "Menu"
 msgstr "Ìtòlẹ́sẹẹsẹ"
 
@@ -1553,6 +1558,7 @@ msgstr "Ń kó lọ sí {0}"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 msgid "Name"
 msgstr "Orúkọ"
 
@@ -1750,10 +1756,6 @@ msgctxt "item number"
 msgid "Number"
 msgstr "Nọ́mbà"
 
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "On"
-msgstr "Ṣíṣí"
-
 #: ../../../lib/web/src/features/errors/not-found-error.tsx
 msgid "Oops! Page Not Found!"
 msgstr "Aàá! A Kò Rí Ojú-ìwé!"
@@ -1766,7 +1768,6 @@ msgstr "Ṣí àwọn ìṣe"
 msgid "Open menu"
 msgstr "Ṣí ìtòlẹ́sẹẹsẹ"
 
-#: ../../../lib/web/src/components/layout/top-bar.tsx
 #: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Open navigation"
 msgstr "Ṣí ìṣàkóso"
@@ -1797,6 +1798,11 @@ msgstr "Orúkọ àṣàyàn"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Options"
 msgstr "Àwọn àṣàyàn"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Orange"
+msgstr "Ọsàn"
 
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Other"
@@ -1837,6 +1843,11 @@ msgstr "Àpẹẹrẹ (regex)"
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "People"
 msgstr "Àwọn ènìyàn"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Pink"
+msgstr "Pínkì"
 
 #: ../../../lib/web/src/components/comment-composer.tsx
 #: ../../../lib/web/src/features/errors/general-error.tsx
@@ -1884,6 +1895,10 @@ msgid "Processing…"
 msgstr "Ń ṣiṣẹ́ lé e…"
 
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
+msgid "Prompt reset to default"
+msgstr "A ti dá prompt padà sí àìyípadà"
+
+#: ../../../lib/web/src/components/ai-prompts-editor.tsx
 msgid "Prompt saved"
 msgstr "A ti tọ́jú prompt"
 
@@ -1922,6 +1937,11 @@ msgstr "Gbigbasilẹ kùnà. Jọ̀wọ́ tún gbìyànjú."
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Recording produced no audio"
 msgstr "Gbigbasilẹ kò ní ohùn kankan"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Red"
+msgstr "Pupa"
 
 #: ../../../lib/web/src/components/layout/authenticated-layout.tsx
 msgid "Redirecting to login."
@@ -1966,14 +1986,7 @@ msgstr "Ìránnilétí"
 msgid "Remove"
 msgstr "Yọ kúrò"
 
-#. placeholder {0}: filter.label
-#: ../../../lib/web/src/components/filter-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Remove {0} filter"
-msgstr "Yọ àyẹ̀wò {0} kúrò"
-
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2007,6 +2020,10 @@ msgstr "Yọ item kúrò"
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Remove link"
 msgstr "Yọ ọ̀nà ìjápọ̀ kúrò"
+
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Remove member"
+msgstr "Yọ ọmọ ẹgbẹ́ kúrò"
 
 #: ../../../lib/web/src/components/entity/entity-board-column.tsx
 #: ../../../lib/web/src/components/entity/entity-board-column.tsx
@@ -2083,6 +2100,7 @@ msgid "RSS access revoked"
 msgstr "A ti gba ìwọlé RSS padà"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: ../../../lib/web/src/components/options-menu.tsx
 #: src/components/rss-dialog.tsx
 msgid "RSS feed"
 msgstr "Feed RSS"
@@ -2091,10 +2109,6 @@ msgstr "Feed RSS"
 #: src/features/notification/index.tsx
 msgid "RSS feeds"
 msgstr "Àwọn ìfàn RSS"
-
-#: ../../../lib/web/src/components/options-menu.tsx
-msgid "RSS URL copied to clipboard"
-msgstr "A ti ṣàdàkọ URL RSS sí clipboard"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Saturday"
@@ -2120,7 +2134,6 @@ msgstr "Ń fi pamọ́..."
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 #: ../../../lib/web/src/components/header-search.tsx
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2289,6 +2302,11 @@ msgstr "Ń jáde..."
 msgid "Single line of text only"
 msgstr "Ila ọ̀rọ̀ kan ṣoṣo"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Slate"
+msgstr "Eérú sílétì"
+
 #: ../../../lib/web/src/lib/preference-utils.ts
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Small"
@@ -2367,6 +2385,11 @@ msgstr "Àmì gbọ́dọ̀ jẹ́ àwọn lẹ́tà 50 tàbí kéré sí"
 #: ../../../lib/web/src/components/post-tags.tsx
 msgid "Tags"
 msgstr "Àwọn àmì"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Teal"
+msgstr ""
 
 #: ../../../lib/web/src/components/calendar/status.ts
 msgctxt "event status"
@@ -2449,13 +2472,6 @@ msgstr "Sí"
 #: ../../../lib/web/src/components/layout/nav-group.tsx
 msgid "Toggle section"
 msgstr "Ṣí/pa apá"
-
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-msgid "Toggle sidebar"
-msgstr "Yí ẹ̀gbẹ́ padà"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Toggle view options"
@@ -2541,6 +2557,7 @@ msgstr "Orílẹ̀-èdè Amẹ́ríkà"
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-queries.ts
+#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-table-header.tsx
 #: ../../../lib/web/src/features/accounts/types.ts
@@ -2624,6 +2641,11 @@ msgstr "Wo kí o sì ṣàtúnṣe àlàyé nǹkan"
 msgid "View controls"
 msgstr "Àwọn ìṣàkóso ìwòye"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Violet"
+msgstr ""
+
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Voice recording is not supported in this browser"
 msgstr "Aṣàwákiri yìí kò ṣe àtìlẹ́yìn fún gbigbasilẹ ohùn"
@@ -2634,7 +2656,6 @@ msgid "Watch"
 msgstr "Wo"
 
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 msgid "Watched"
 msgstr "Ti ṣọ́"
 
@@ -2650,6 +2671,11 @@ msgstr "A rán kóòdù ìjẹ́rìísí sí <0>{0}</0>. Tẹ kóòdù náà sí
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Wednesday"
 msgstr "Ọjọ́rú"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "White"
+msgstr "Funfun"
 
 #: ../../../lib/web/src/components/calendar/date-header.tsx
 msgid "Year"
