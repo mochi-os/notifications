@@ -12,7 +12,7 @@
 
 	"architecture": {"engine": "starlark", "version": 4},
 	"execute": ["notifications.star"],
-	"require": {"version": {"minimum": "2.0.20"}},
+	"require": {"version": {"minimum": "2.0.26"}},
 
 	"database": {
 		"schema": 7,
