@@ -40,7 +40,6 @@
 		"-/categories/list": {"function": "action_categories_list", "read": true},
 		"-/topics/lookup": {"function": "action_topics_lookup", "read": true},
 		"-/topics/category/set": {"function": "action_topics_category_set"},
-		"-/push/accounts/remove": {"function": "action_push_accounts_remove"},
 		"-/device/register": {"function": "action_device_register"},
 		"-/push/register": {"function": "action_push_register"},
 		"-/push/register/fcm": {"function": "action_push_register_fcm"},

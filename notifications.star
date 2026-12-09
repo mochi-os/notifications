@@ -611,8 +611,7 @@ def provider_get(type):
 # providers, list, get, add, update, verify, vapid - is the settings app's,
 # which reaches mochi.account.* directly and proxies the notification parts
 # through this app's service functions. This route stays because the Android
-# client calls it directly to drop a dead push account; -/push/accounts/remove
-# is the same action, kept until every Android client calls this one.
+# client calls it directly to drop a dead push account.
 
 def action_accounts_remove(a):
 	# Account ids are mochi.uid() text since the integer-id re-keying; only
@@ -1766,11 +1765,6 @@ def push_ack(context, account_events=None, subscription=""):
 	return {"acked": acked}
 
 # Client-facing action wrappers.
-
-def action_push_accounts_remove(a):
-	"""Remove a push account: -/accounts/remove, under the path Android's push
-	receiver calls. Removed once every Android client calls that one."""
-	return action_accounts_remove(a)
 
 def action_device_register(a):
 	"""Register the calling client's device, or refresh its name. The id is
