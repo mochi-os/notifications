@@ -363,14 +363,14 @@ export function RssDialog({ open, onOpenChange }: RssDialogProps) {
                           </div>
                           <div className='flex items-center justify-end gap-2'>
                             <span className='text-muted-foreground text-sm'>
-                              <Trans>Notify by default</Trans>
+                              <Trans>Enabled</Trans>
                             </span>
                             <Switch
                               checked={feed.enabled === 1}
                               onCheckedChange={(checked) =>
                                 void handleToggleEnabled(feed.id, checked)
                               }
-                              aria-label={t`Notify by default`}
+                              aria-label={t`Enabled`}
                             />
                           </div>
                         </div>

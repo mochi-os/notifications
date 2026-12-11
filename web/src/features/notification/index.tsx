@@ -64,7 +64,7 @@ function NotificationItem({
   categories: ReturnType<typeof useNotificationCategories>
 }) {
   const { t } = useLingui()
-  const { formatTimestamp } = useFormat()
+  const { formatNumber, formatTimestamp } = useFormat()
   const isUnread = notification.read === 0
 
   // The link as a place this page may send the reader, or null: an unsafe
@@ -118,7 +118,7 @@ function NotificationItem({
         className='flex flex-1 items-start gap-3 text-start'
       >
         <NotificationSourceIcon
-          app={notification.app}
+          app={notification.path ?? notification.app}
           sender={notification.sender}
           isUnread={isUnread}
         />
@@ -128,7 +128,7 @@ function NotificationItem({
             {notification.count > 1 && (
               <span className='text-muted-foreground'>
                 {' '}
-                ({notification.count})
+                ({formatNumber(notification.count)})
               </span>
             )}
           </p>

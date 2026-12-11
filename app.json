@@ -5,17 +5,17 @@
 // Mochi Application Interface Exception - see license.txt and license-exception.md.
 
 {
-	"version": "3.94",
+	"version": "3.96",
 	"label": "app.name",
 	"paths": ["notifications"],
 	"services": ["notifications"],
 
 	"architecture": {"engine": "starlark", "version": 4},
 	"execute": ["notifications.star"],
-	"require": {"version": {"minimum": "2.0.20"}},
+	"require": {"version": {"minimum": "2.0.26"}},
 
 	"database": {
-		"schema": 5,
+		"schema": 7,
 		"file": "notifications.db",
 		"create": {"function": "database_create"},
 		"upgrade": {"function": "database_upgrade"},
@@ -40,7 +40,6 @@
 		"-/categories/list": {"function": "action_categories_list", "read": true},
 		"-/topics/lookup": {"function": "action_topics_lookup", "read": true},
 		"-/topics/category/set": {"function": "action_topics_category_set"},
-		"-/push/accounts/remove": {"function": "action_push_accounts_remove"},
 		"-/device/register": {"function": "action_device_register"},
 		"-/push/register": {"function": "action_push_register"},
 		"-/push/register/fcm": {"function": "action_push_register_fcm"},
@@ -51,16 +50,19 @@
 	},
 
 	"functions": {
+		// The open functions act on the calling app's own notifications alone,
+		// the app core names in the context, so any app may call them.
 		"clear/all": {"function": "function_clear_all", "permission": "notifications/write"},
-		"clear/app": {"function": "function_clear_app"},
-		"clear/object": {"function": "function_clear_object"},
-		"delete/object": {"function": "function_delete_object"},
+		"clear/app": {"function": "function_clear_app", "open": true},
+		"clear/object": {"function": "function_clear_object", "open": true},
+		"delete/object": {"function": "function_delete_object", "open": true},
 		"list": {"function": "function_list", "permission": "notifications/read"},
+		"get": {"function": "function_get", "permission": "notifications/read"},
 		"read": {"function": "function_read", "permission": "notifications/read"},
 		"read/all": {"function": "function_read_all", "permission": "notifications/read"},
-		"send": {"function": "function_send"},
-		"topics": {"function": "function_topics"},
-		"topic/remove": {"function": "function_topic_remove"},
+		"send": {"function": "function_send", "open": true},
+		"topics": {"function": "function_topics", "open": true},
+		"topic/remove": {"function": "function_topic_remove", "open": true},
 		"categories": {"function": "function_categories", "permission": "notifications/send"},
 		"category/list": {"function": "function_category_list", "permission": "notifications/read"},
 		"category/create": {"function": "function_category_create", "permission": "notifications/write"},
@@ -79,6 +81,9 @@
 		"accounts/list": {"function": "function_accounts_list", "permission": "accounts/read"},
 		"accounts/add": {"function": "function_accounts_add", "permission": "accounts/write"},
 		"accounts/remove": {"function": "function_accounts_remove", "permission": "accounts/write"},
+		// Core calls it as the server once an account row is gone; neither a
+		// permission nor open, so no other app can.
+		"accounts/removed": {"function": "function_accounts_removed"},
 		"push/register": {"function": "function_push_register", "permission": "notifications/send"}
 	}
 }

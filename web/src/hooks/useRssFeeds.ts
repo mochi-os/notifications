@@ -3,7 +3,7 @@
 // This file is part of Mochi, licensed under the GNU AGPL v3 with the
 // Mochi Application Interface Exception - see license.txt and license-exception.md.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { getAppPath, optimistic, requestHelpers } from '@mochi/web'
+import { optimistic, requestHelpers } from '@mochi/web'
 import endpoints from '@/api/endpoints'
 
 export interface RssFeed {
@@ -36,9 +36,6 @@ export function useCreateRssFeedMutation() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['rss-feeds'] })
-      queryClient.invalidateQueries({
-        queryKey: ['destinations', getAppPath()],
-      })
     },
   })
 }
@@ -51,9 +48,6 @@ export function useDeleteRssFeedMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['rss-feeds'] })
-      queryClient.invalidateQueries({
-        queryKey: ['destinations', getAppPath()],
-      })
     },
   })
 }

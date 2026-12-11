@@ -378,8 +378,8 @@ fi
 
 # Cleanup: ack the remaining row, remove subscriptions and the probe rows
 notif_curl POST "/-/push/ack" -d "events=$EVENTS_B" > /dev/null
-notif_curl POST "/-/push/accounts/remove" -d "id=$SUB_A" > /dev/null
-notif_curl POST "/-/push/accounts/remove" -d "id=$SUB_B" > /dev/null
+notif_curl POST "/-/accounts/remove" -d "id=$SUB_A" > /dev/null
+notif_curl POST "/-/accounts/remove" -d "id=$SUB_B" > /dev/null
 test_curl "/test_notifications_cleanup?object=drain-probe" > /dev/null
 
 # ============================================================================
@@ -423,7 +423,7 @@ if echo "$RESULT" | grep -qi "registration failed"; then
 else
     fail "Oversized push registration refused" "$(echo "$RESULT" | head -c 200)"
     LEAK_ID=$(echo "$RESULT" | extract_id)
-    [ -n "$LEAK_ID" ] && notif_curl POST "/-/push/accounts/remove" -d "id=$LEAK_ID" > /dev/null
+    [ -n "$LEAK_ID" ] && notif_curl POST "/-/accounts/remove" -d "id=$LEAK_ID" > /dev/null
 fi
 
 # Test: Over-long feed token with session auth returns 404 (characterization:
@@ -519,7 +519,7 @@ else
 fi
 
 # Test: Removal through the notifications function path clears the queue
-notif_curl POST "/-/push/accounts/remove" -d "id=$SUB_C" > /dev/null
+notif_curl POST "/-/accounts/remove" -d "id=$SUB_C" > /dev/null
 RESULT=$(notif_curl GET "/-/push/drain")
 if ! echo "$RESULT" | grep -q "\"subscription\":\"$SUB_C\"" && echo "$RESULT" | grep -q "\"subscription\":\"$SUB_D\""; then
     pass "Queued rows removed with the account (function path)"

@@ -15,8 +15,8 @@ vi.mock('@mochi/web', async (importOriginal) => {
   return { ...original, requestHelpers: { ...original.requestHelpers, post } }
 })
 
-// The Notify by default switch moves on the click and goes back if the
-// server refuses.
+// A feed's Enabled switch moves on the click and goes back if the server
+// refuses.
 describe('useToggleRssFeedEnabledMutation', () => {
   let refuse: (error: unknown) => void
   beforeEach(() => {

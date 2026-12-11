@@ -31,9 +31,13 @@ if [ -z "$SESSION" ]; then
     exit 1
 fi
 
+# The session and tokens go to curl in a 0600 config file, off its command
+# line (curl-secret.sh).
+. /home/alistair/mochi/claude/scripts/curl-secret.sh
+
 mint_token() {
     local app="$1"
-    curl -s -X POST -b "session=$SESSION" -H "Content-Type: application/json" \
+    secret_curl -b "session=$SESSION" -- -s -X POST -H "Content-Type: application/json" \
         -d "{\"app\":\"$app\"}" "http://localhost:8081/_/token" \
         | python3 -c "import sys, json; print(json.load(sys.stdin).get('token', ''))"
 }
@@ -49,7 +53,7 @@ settings_curl() {
     local method="$1"
     local path="$2"
     shift 2
-    curl -s -X "$method" -H "Authorization: Bearer $SETTINGS_TOKEN" "$@" \
+    secret_curl -H "Authorization: Bearer $SETTINGS_TOKEN" -- -s -X "$method" "$@" \
         "http://localhost:8081/settings$path"
 }
 
@@ -60,10 +64,10 @@ notifications_curl() {
     local path="$2"
     shift 2
     if [ -n "$DEVICE_HEADER" ]; then
-        curl -s -X "$method" -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" -H "Device: $DEVICE_HEADER" "$@" \
+        secret_curl -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" -- -s -X "$method" -H "Device: $DEVICE_HEADER" "$@" \
             "http://localhost:8081/notifications$path"
     else
-        curl -s -X "$method" -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" "$@" \
+        secret_curl -H "Authorization: Bearer $NOTIFICATIONS_TOKEN" -- -s -X "$method" "$@" \
             "http://localhost:8081/notifications$path"
     fi
 }
@@ -212,10 +216,12 @@ else
 fi
 COUNTED=$(notifications_curl GET "/-/count")
 LISTED=$(notifications_curl GET "/-/list")
-if python3 -c "
-import sys, json
-listed = json.loads(sys.argv[1]); counted = json.loads(sys.argv[2])['data']
-sys.exit(0 if listed['count'] == counted['count'] == len([r for r in listed['data'] if r['read'] == 0]) else 1)" "$LISTED" "$COUNTED" 2>/dev/null; then
+# The list goes on stdin: a user's whole history passes the 128 KB a single
+# argument may hold, and python3 then never starts.
+if printf '%s' "$LISTED" | COUNTED="$COUNTED" python3 -c "
+import sys, json, os
+listed = json.load(sys.stdin); counted = json.loads(os.environ['COUNTED'])['data']
+sys.exit(0 if listed['count'] == counted['count'] == len([r for r in listed['data'] if r['read'] == 0]) else 1)"; then
     pass "Device surface count matches its list"
 else
     fail "Device surface count matches its list" "list=$LISTED count=$COUNTED"
@@ -254,6 +260,52 @@ if [ -n "$FCM_ID" ] && [ "$(echo "$RESULT" | json_field data device)" = "$DEVICE
 else
     fail "FCM registration binds the account to the device" "$RESULT"
 fi
+
+# The device's Web Push keys ride with its registration, and core seals every
+# message to them: both or neither, and keys nothing can be sealed to are
+# refused. These are RFC 8291's example receiver's.
+AUTH="BTBZMqHH6r4Tts7J_aSIgg"
+P256DH="BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+RESULT=$(notifications_curl POST "/-/push/register/fcm" -H "Content-Type: application/json" \
+    -d "{\"token\":\"fcm-token-1\",\"installation\":\"install-1\",\"label\":\"Renamed phone\",\"auth\":\"$AUTH\",\"p256dh\":\"$P256DH\"}")
+if [ "$(echo "$RESULT" | json_field data id)" = "$FCM_ID" ]; then
+    pass "FCM registration with the device's keys updates the account in place"
+else
+    fail "FCM registration with the device's keys updates the account in place" "$RESULT"
+fi
+
+# Half a pair is the client's mistake, refused here as a 400 before core is
+# asked.
+for KEYS in "\"auth\":\"$AUTH\"" "\"p256dh\":\"$P256DH\""; do
+    RESULT=$(notifications_curl POST "/-/push/register/fcm" -H "Content-Type: application/json" -w "\n%{http_code}" \
+        -d "{\"token\":\"fcm-token-1\",\"installation\":\"install-1\",\"label\":\"Renamed phone\",$KEYS}")
+    if [ "$(echo "$RESULT" | tail -n 1)" = "400" ]; then
+        pass "FCM registration with half the keys {$KEYS} is refused as a bad request"
+    else
+        fail "FCM registration with half the keys {$KEYS} is refused as a bad request" "$RESULT"
+    fi
+done
+
+# So are keys nothing can be sealed to, which core would refuse by aborting
+# the registration as a server fault: a secret that is not base64 or not 16
+# bytes, a public key of the wrong length, and points not on P-256 (the RFC
+# key with its last bit flipped, and the origin).
+OFF_CURVE="BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw8"
+ORIGIN="BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+for KEYS in \
+    "\"auth\":\"not*base64!\",\"p256dh\":\"$P256DH\"" \
+    "\"auth\":\"AAAAAAAAAAAAAAAAAAAA\",\"p256dh\":\"$P256DH\"" \
+    "\"auth\":\"$AUTH\",\"p256dh\":\"$AUTH\"" \
+    "\"auth\":\"$AUTH\",\"p256dh\":\"$OFF_CURVE\"" \
+    "\"auth\":\"$AUTH\",\"p256dh\":\"$ORIGIN\""; do
+    RESULT=$(notifications_curl POST "/-/push/register/fcm" -H "Content-Type: application/json" -w "\n%{http_code}" \
+        -d "{\"token\":\"fcm-token-1\",\"installation\":\"install-1\",\"label\":\"Renamed phone\",$KEYS}")
+    if [ "$(echo "$RESULT" | tail -n 1)" = "400" ] && echo "$RESULT" | grep -q "Invalid push subscription"; then
+        pass "FCM registration with keys nothing can be sealed to {$KEYS} is refused as a bad request"
+    else
+        fail "FCM registration with keys nothing can be sealed to {$KEYS} is refused as a bad request" "$RESULT"
+    fi
+done
 
 # The connected-accounts pages fold a bound account under its device, so the
 # settings accounts list must say which device an account belongs to.
