@@ -1414,10 +1414,17 @@ def function_accounts_add(context, type="", **fields):
 	return result
 
 def function_accounts_remove(context, id=0):
+	"""Remove an account and what the notifications hold of it. A hosted
+	account goes only in a request that has passed a step-up, which core
+	asks for itself: the caller's carries across the service call, and this
+	app's own action, which only retires push accounts, asks for none, so
+	core refuses a hosted one there. What is held of the account is forgotten
+	once it is gone, so a refusal leaves its destinations as they were."""
 	if not id:
 		return None
+	removed = mochi.account.remove(id)
 	account_forget(id)
-	return mochi.account.remove(id)
+	return removed
 
 def account_forget(id):
 	"""What the notifications hold of an account: it leaves every category's
@@ -1703,11 +1710,18 @@ def push_queue_if_unifiedpush(account_id, app, topic, object, title, body, url, 
 		account_id, event, subscription, payload, mochi.time.now()
 	)
 
+# The push accounts registered from a device: the queue rows its drain and
+# its ack reach.
+def device_accounts(device):
+	return [str(acc["id"]) for acc in (mochi.account.list() or []) if acc.get("device") == device]
+
 # Returns queued unifiedpush rows and sweeps rows older than 7 days. Read-only:
 # the phone acks via push_ack after posting, so a crash mid-drain
-# re-drains. subscription is client-asserted - a courtesy filter between one
-# user's devices, not a boundary.
-def push_drain(context, subscription=""):
+# re-drains. accounts, where given, are the calling device's
+# (device_accounts): only their rows are returned, so a phone never takes the
+# rows queued for the user's other phones. subscription is client-asserted - a
+# courtesy filter between one user's devices, not a boundary.
+def push_drain(context, subscription="", accounts=None):
 	now = mochi.time.now()
 	# Opportunistic TTL sweep: drop rows older than 7 days, regardless of
 	# account or subscriber state. Pattern mirrors the unifiedpush account
@@ -1724,6 +1738,8 @@ def push_drain(context, subscription=""):
 		rows = mochi.db.rows(
 			"select account, event, subscription, payload, created from queue order by created"
 		) or []
+	if accounts != None:
+		rows = [r for r in rows if str(r["account"]) in accounts]
 	# Drain's own envelope, not the WebSocket's: that one spells the subscription
 	# sub_id and carries no event. The client parses the two separately - raw
 	# JSON here, Gson there - so a key renamed on one side does not reach the other.
@@ -1737,10 +1753,12 @@ def push_drain(context, subscription=""):
 		})
 	return out
 
-# Deletes the named rows; acking a missing row is a no-op. subscription bounds
-# the delete to one device's rows and is client-asserted - a courtesy filter,
-# not a security boundary.
-def push_ack(context, account_events=None, subscription=""):
+# Deletes the named rows; acking a missing row is a no-op. accounts, where
+# given, are the calling device's (device_accounts): a row of any other
+# account is left for the phone it was queued for. subscription bounds the
+# delete to one device's rows and is client-asserted - a courtesy filter, not
+# a security boundary.
+def push_ack(context, account_events=None, subscription="", accounts=None):
 	if not account_events:
 		return {"acked": 0}
 	acked = 0
@@ -1750,6 +1768,8 @@ def push_ack(context, account_events=None, subscription=""):
 		account = ae.get("account", "")
 		event = ae.get("event", "")
 		if not account or not event:
+			continue
+		if accounts != None and str(account) not in accounts:
 			continue
 		if subscription:
 			mochi.db.execute(
@@ -1834,11 +1854,24 @@ def action_push_inbound(a):
 	the Application Server would read an HTML 200 as a delivered push."""
 	return a.error.label(501, "errors.inbound_not_implemented")
 
+# The push accounts a drain or an ack may reach: the calling device's, where
+# its Device header names a device the user has registered, else None for the
+# whole queue, as a client from before it sent the header on these calls
+# expects. Kept for one release; a client sending the header then always
+# names its device.
+def push_accounts(a):
+	device = device_header(a)
+	if not device:
+		return None
+	return device_accounts(device)
+
 def action_push_drain(a):
 	"""Return queued unifiedpush events. Read-only: the phone posts push/ack with the
-	(account, event) pairs it delivered. subscription=<id> limits to one device."""
+	(account, event) pairs it delivered. Only the calling device's rows, where
+	its Device header names it (push_accounts); subscription=<id> limits to one
+	subscription."""
 	subscription = a.input("subscription", "").strip()
-	return {"data": push_drain(None, subscription=subscription) or []}
+	return {"data": push_drain(None, subscription=subscription, accounts=push_accounts(a)) or []}
 
 def action_push_ack(a):
 	"""Delete acknowledged rows from the push queue. Body: events=<JSON
@@ -1852,4 +1885,4 @@ def action_push_ack(a):
 	if type(events) != "list" or len(events) > 1000:
 		return a.error.label(400, "errors.invalid_subscription")
 	subscription = a.input("subscription", "").strip()
-	return {"data": push_ack(None, account_events=events, subscription=subscription) or {"acked": 0}}
+	return {"data": push_ack(None, account_events=events, subscription=subscription, accounts=push_accounts(a)) or {"acked": 0}}
