@@ -545,6 +545,94 @@ fi
 test_curl "/test_notifications_cleanup?object=cleanup-probe" > /dev/null
 
 # ============================================================================
+# REPLAY TESTS
+# ============================================================================
+
+echo ""
+echo "--- Replay Tests ---"
+
+# A sender replaying a row's events (a resync) counts and delivers none of
+# them again, however many the row has counted and whether or not it has
+# been read since. A delivery shows as a queued row for a push subscription.
+
+# The probe row as "count read body", or "none"
+replay_state() {
+    notif_curl GET "/-/list" | python3 -c "
+import sys, json
+rows = [r for r in json.load(sys.stdin)['data'] if r['object'] == 'replay-probe']
+print('%s %s %s' % (rows[0]['count'], 'read' if rows[0]['read'] else 'unread', rows[0]['body']) if rows else 'none')
+" 2>/dev/null
+}
+
+# Whether the probe row has a delivery queued for the subscription
+replay_queued() {
+    notif_curl GET "/-/push/drain?subscription=$SUB_R" | grep -q '"event":"test-probe-replay-probe"'
+}
+
+replay_send() {
+    for n in $(seq "$1" "$2"); do
+        test_curl "/test_notifications_emit?object=replay-probe&body=replay-$n&event=replay-$n" > /dev/null
+    done
+}
+
+test_curl "/test_notifications_cleanup?object=replay-probe" > /dev/null
+RESULT=$(notif_curl POST "/-/push/register" -d "label=replay-probe&auth=QPF1D0bTRYUiNH98kIfhjR&p256dh=BGc2vQrRsQGN6oKjmkP_3RaMtxAaAevBBe7N0xCv1tIJaEGI3DRD0fA73tk5Mt1JsmvP6Z8tFc8MGD7e2eUKHKR")
+SUB_R=$(echo "$RESULT" | extract_id)
+REPLAY_ACK="[{\"account\":\"$SUB_R\",\"event\":\"test-probe-replay-probe\"}]"
+
+replay_send 1 25
+STATE=$(replay_state)
+if [ "$STATE" = "25 unread replay-25" ] && replay_queued; then
+    pass "Twenty-five events are counted and delivered"
+else
+    fail "Twenty-five events are counted and delivered" "$STATE"
+fi
+notif_curl POST "/-/push/ack" -d "subscription=$SUB_R&events=$REPLAY_ACK" > /dev/null
+
+# Test: Replaying all twenty-five, in order, counts and delivers none
+replay_send 1 25
+STATE=$(replay_state)
+if [ "$STATE" = "25 unread replay-25" ] && ! replay_queued; then
+    pass "A replay of more events than a window held counts and delivers none"
+else
+    fail "A replay of more events than a window held counts and delivers none" "$STATE"
+fi
+
+# Test: Replaying them after the row is read leaves it read and delivers none
+test_curl "/test_notifications_cleanup?object=replay-probe&read=1" > /dev/null
+replay_send 1 25
+STATE=$(replay_state)
+if [ "$STATE" = "25 read replay-25" ] && ! replay_queued; then
+    pass "A replay after the row is read counts and delivers none"
+else
+    fail "A replay after the row is read counts and delivers none" "$STATE"
+fi
+
+# Test: A new event after the read is counted afresh and delivered
+replay_send 26 26
+STATE=$(replay_state)
+if [ "$STATE" = "1 unread replay-26" ] && replay_queued; then
+    pass "A new event after the read is counted and delivered"
+else
+    fail "A new event after the read is counted and delivered" "$STATE"
+fi
+
+# Test: Once the app says the object is gone, nothing of it is left to
+# replay: the same event is a notification again
+test_curl "/test_notifications_cleanup?object=replay-probe" > /dev/null
+replay_send 1 1
+STATE=$(replay_state)
+if [ "$STATE" = "1 unread replay-1" ]; then
+    pass "An event of an object deleted since counts again"
+else
+    fail "An event of an object deleted since counts again" "$STATE"
+fi
+
+test_curl "/test_notifications_cleanup?object=replay-probe" > /dev/null
+notif_curl POST "/-/push/ack" -d "subscription=$SUB_R&events=$REPLAY_ACK" > /dev/null
+notif_curl POST "/-/accounts/remove" -d "id=$SUB_R" > /dev/null
+
+# ============================================================================
 # MALFORMED INPUT TESTS
 # ============================================================================
 
@@ -706,6 +794,43 @@ if [ -n "$URL_ID" ]; then
     else
         fail "Over-length account label rejected" "$(echo "$RESULT" | head -c 150)"
     fi
+fi
+
+# Test: The notifications route removes a device's push registration only;
+# every other account is removed in settings
+if [ -n "$URL_ID" ]; then
+    RESULT=$(notif_curl POST "/-/accounts/remove" -d "id=$URL_ID")
+    LISTED=$(settings_curl GET "/-/accounts/list")
+    if echo "$RESULT" | grep -qi "not found" && echo "$LISTED" | grep -q "\"id\":\"$URL_ID\""; then
+        pass "The notifications route refuses an account that is no push registration"
+    else
+        fail "The notifications route refuses an account that is no push registration" "$(echo "$RESULT" | head -c 200)"
+    fi
+fi
+
+# Test: The user menu's route removes a browser's push registration only
+if [ -n "$URL_ID" ]; then
+    RESULT=$("$CURL_HELPER" -a admin -X POST -d "id=$URL_ID" "/menu/-/push/accounts/remove")
+    LISTED=$(settings_curl GET "/-/accounts/list")
+    if echo "$RESULT" | grep -qi "not found" && echo "$LISTED" | grep -q "\"id\":\"$URL_ID\""; then
+        pass "The menu route refuses an account that is no browser registration"
+    else
+        fail "The menu route refuses an account that is no browser registration" "$(echo "$RESULT" | head -c 200)"
+    fi
+fi
+RESULT=$("$CURL_HELPER" -a admin -X POST -d "type=browser&label=menu-probe&endpoint=https://push.example.org/menu-probe-$$&auth=XPF1D0bTRYUiNH98kIfhjB&p256dh=BGc2vQrRsQGN6oKjmkP_3RaMtxAaAevBBe7N0xCv1tIJaEGI3DRD0fA73tk5Mt1JsmvP6Z8tFc8MGD7e2eUKHKN" "/menu/-/push/accounts/add")
+BROWSER_ID=$(echo "$RESULT" | extract_id)
+if [ -n "$BROWSER_ID" ]; then
+    RESULT=$("$CURL_HELPER" -a admin -X POST -d "id=$BROWSER_ID" "/menu/-/push/accounts/remove")
+    LISTED=$(settings_curl GET "/-/accounts/list")
+    if ! echo "$RESULT" | grep -qi "error" && ! echo "$LISTED" | grep -q "\"id\":\"$BROWSER_ID\""; then
+        pass "The menu route removes a browser registration"
+    else
+        fail "The menu route removes a browser registration" "$(echo "$RESULT" | head -c 200)"
+        settings_curl POST "/-/accounts/remove" -d "id=$BROWSER_ID" > /dev/null 2>&1
+    fi
+else
+    fail "Add a browser registration through the menu" "$(echo "$RESULT" | head -c 200)"
 fi
 
 # ============================================================================
