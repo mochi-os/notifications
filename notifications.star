@@ -1750,12 +1750,18 @@ def push_queue_if_unifiedpush(account_id, app, topic, object, title, body, url, 
 def device_accounts(device):
 	return [str(acc["id"]) for acc in (mochi.account.list() or []) if acc.get("device") == device]
 
-# Returns queued unifiedpush rows and sweeps rows older than 7 days. Read-only:
-# the phone acks via push_ack after posting, so a crash mid-drain
-# re-drains. accounts, where given, are the calling device's
-# (device_accounts): only their rows are returned, so a phone never takes the
-# rows queued for the user's other phones. subscription is client-asserted - a
-# courtesy filter between one user's devices, not a boundary.
+# How many queued rows one drain answers: the oldest first, the rest on the
+# phone's next drain, once it has acked these. "drain/limit" on a development
+# server.
+DRAIN_LIMIT = 100
+
+# Returns queued unifiedpush rows, the oldest DRAIN_LIMIT, and sweeps rows
+# older than 7 days. Read-only: the phone acks via push_ack after posting, so
+# a crash mid-drain re-drains. accounts, where given, are the calling device's
+# (device_accounts): only their rows are read, so a phone never takes the
+# rows queued for the user's other phones, nor waits behind them for a page.
+# subscription is client-asserted - a courtesy filter between one user's
+# devices, not a boundary.
 def push_drain(context, subscription="", accounts=None):
 	now = mochi.time.now()
 	# Opportunistic TTL sweep: drop rows older than 7 days, regardless of
@@ -1764,17 +1770,22 @@ def push_drain(context, subscription="", accounts=None):
 	mochi.db.execute(
 		"delete from queue where created < ?", now - 7 * 86400
 	)
-	if subscription:
-		rows = mochi.db.rows(
-			"select account, event, subscription, payload, created from queue where subscription = ? order by created",
-			subscription
-		) or []
-	else:
-		rows = mochi.db.rows(
-			"select account, event, subscription, payload, created from queue order by created"
-		) or []
+	conditions = []
+	arguments = []
 	if accounts != None:
-		rows = [r for r in rows if str(r["account"]) in accounts]
+		if not accounts:
+			return []
+		conditions.append("account in (" + ", ".join(["?"] * len(accounts)) + ")")
+		arguments.extend(accounts)
+	if subscription:
+		conditions.append("subscription=?")
+		arguments.append(subscription)
+	where = " where " + " and ".join(conditions) if conditions else ""
+	arguments.append(development("drain/limit", DRAIN_LIMIT))
+	rows = mochi.db.rows(
+		"select account, event, subscription, payload, created from queue" + where + " order by created limit ?",
+		*arguments
+	) or []
 	# Drain's own envelope, not the WebSocket's: that one spells the subscription
 	# sub_id and carries no event. The client parses the two separately - raw
 	# JSON here, Gson there - so a key renamed on one side does not reach the other.
