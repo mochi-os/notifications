@@ -1917,7 +1917,15 @@ def action_push_drain(a):
 	its Device header names it (push_accounts); subscription=<id> limits to one
 	subscription."""
 	subscription = a.input("subscription", "").strip()
-	return {"data": push_drain(None, subscription=subscription, accounts=push_accounts(a)) or []}
+	device = device_header(a)
+	accounts = device_accounts(device) if device else None
+	answer = {"data": push_drain(None, subscription=subscription, accounts=accounts) or []}
+	# Names the device the rows are filtered for, so the phone knows none of
+	# them is another phone's and may ack one it cannot deliver. Absent, the
+	# answer is the whole queue.
+	if device:
+		answer["device"] = device
+	return answer
 
 def action_push_ack(a):
 	"""Delete acknowledged rows from the push queue. Body: events=<JSON
