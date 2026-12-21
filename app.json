@@ -5,7 +5,7 @@
 // Mochi Application Interface Exception - see license.txt and license-exception.md.
 
 {
-	"version": "3.96",
+	"version": "3.98",
 	"label": "app.name",
 	"paths": ["notifications"],
 	"services": ["notifications"],
@@ -15,7 +15,7 @@
 	"require": {"version": {"minimum": "2.0.26"}},
 
 	"database": {
-		"schema": 7,
+		"schema": 8,
 		"file": "notifications.db",
 		"create": {"function": "database_create"},
 		"upgrade": {"function": "database_upgrade"},

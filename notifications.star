@@ -4,10 +4,6 @@
 # This file is part of Mochi, licensed under the GNU AGPL v3 with the
 # Mochi Application Interface Exception - see license.txt and license-exception.md.
 
-# How many of a notification's latest counted events a new one is checked
-# against, so one already counted is not counted or delivered again.
-RECENT = 20
-
 # development(name, default) -> value: what a test sets for name on a
 # development server (mochi.development.value); default everywhere else, and
 # on a core from before it.
@@ -95,6 +91,28 @@ def app_name(names, id):
 	return names[id]
 
 def database_upgrade(version):
+	if version == 8:
+		# The events each row has counted, kept apart from the row so that a
+		# replay of a long backlog cannot push its own events out of a window
+		# the row held, nor a read empty it. The events the rows held are
+		# kept.
+		events_schema_create()
+		columns = []
+		for column in mochi.db.table("notifications"):
+			columns.append(column["name"])
+		if "events" in columns:
+			for row in mochi.db.rows("select app, topic, object, event, events, created from notifications") or []:
+				held = json.decode(row["events"], None) if row["events"] else None
+				if type(held) != "list":
+					held = []
+				prefix = row["app"] + ":"
+				for key in held + [row["event"]]:
+					if type(key) == "string" and key.startswith(prefix) and len(key) > len(prefix):
+						mochi.db.execute(
+							"insert or ignore into events (app, topic, object, event, created) values (?, ?, ?, ?, ?)",
+							row["app"], row["topic"], row["object"], key[len(prefix):], row["created"]
+						)
+			mochi.db.execute("alter table notifications drop column events")
 	if version == 7:
 		# Each app's display name as it last sent, for its rows once it is
 		# removed. The apps installed now are named from the start.
@@ -207,10 +225,10 @@ def database_create():
 		read integer not null default 0,
 		fixed integer not null default 0,
 		event text not null default '',
-		events text not null default '',
 		unique ( app, topic, object )
 	)""")
 	mochi.db.execute("create index if not exists notifications_created on notifications(created)")
+	events_schema_create()
 
 	mochi.db.execute("""create table if not exists rss (
 		id text primary key,
@@ -289,6 +307,19 @@ def seed_categories():
 
 # Housekeeping stamps. One row per job, so a sweep can be rate-limited
 # without running its delete on every read request.
+def events_schema_create():
+	"""The events each notification has counted, by the sending app's own id,
+	which function_send finds a replay by."""
+	mochi.db.execute("""create table if not exists events (
+		app text not null,
+		topic text not null,
+		object text not null,
+		event text not null,
+		created integer not null,
+		primary key (app, topic, object, event)
+	)""")
+	mochi.db.execute("create index if not exists events_created on events(created)")
+
 def maintenance_schema_create():
 	mochi.db.execute("""create table if not exists maintenance (
 		name text not null primary key,
@@ -320,6 +351,9 @@ def expire():
 		return
 	now = mochi.time.now()
 	mochi.db.execute("delete from notifications where (read = 0 and created < ?) or (read != 0 and read < ?)", now - 30 * 86400, now - 7 * 86400)
+	# A counted event is kept as long as an unread notification is: a
+	# replay older than that counts again.
+	mochi.db.execute("delete from events where created < ?", now - 30 * 86400)
 
 def clear_where(where, args):
 	return mochi.db.execute("delete from notifications where " + where, *args)
@@ -361,6 +395,8 @@ def function_delete_object(context, object=""):
 	if not app:
 		return False
 	changed = clear_where("app = ? and object = ?", [app, object])
+	# Nor is there anything of it left to replay.
+	mochi.db.execute("delete from events where app = ? and object = ?", app, object)
 	mochi.websocket.write("notifications", {"type": "clear_object", "app": app, "object": object, "changed": changed})
 	return True
 
@@ -407,14 +443,6 @@ def app_paths():
 			paths[entry["id"]] = served[0]
 	return paths
 
-def notification_recent(row):
-	"""A row's latest counted events, oldest first, as kept in a JSON list;
-	for a row from before they were kept, its last event."""
-	recent = json.decode(row["events"], None) if row["events"] else None
-	if type(recent) != "list":
-		recent = [row["event"]] if row["event"] else []
-	return [e for e in recent if type(e) == "string" and e]
-
 def function_list(context, surface="", device=""):
 	# The bell asks here on every page load and is, for many people, the only
 	# list they open, so expiry runs here as on the notifications page:
@@ -426,8 +454,6 @@ def function_list(context, surface="", device=""):
 	paths = app_paths()
 	for row in rows:
 		row["path"] = paths.get(row["app"], "")
-		# What the roll-up counted is its own bookkeeping, never shown.
-		row.pop("events", None)
 	return rows
 
 # One notification by its id, as list answers it, or None: for a caller
@@ -435,10 +461,7 @@ def function_list(context, surface="", device=""):
 def function_get(context, id=""):
 	if not id:
 		return None
-	row = mochi.db.row("select * from notifications where id=?", id)
-	if row:
-		row.pop("events", None)
-	return row
+	return mochi.db.row("select * from notifications where id=?", id)
 
 def function_read(context, id):
 	now = mochi.time.now()
@@ -620,6 +643,15 @@ def action_accounts_remove(a):
 	id = a.input("id", "").strip()
 	if not id or len(id) > 64:
 		a.error.label(400, "errors.invalid_id")
+		return
+	# Only a device's push registration (a browser's subscription, a phone's
+	# UnifiedPush or FCM account), which its device retires here: every other
+	# account is removed in settings. Answered as not found, so this route
+	# does not say which other accounts exist.
+	account = mochi.account.get(id)
+	provider = provider_get(account.get("type", "")) if account else None
+	if not provider or provider.get("flow") != "browser":
+		a.error.label(404, "errors.not_found")
 		return
 	return {"data": function_accounts_remove(None, id=id) or {}}
 
@@ -811,25 +843,32 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 	# otherwise insert keyed by event when supplied. The row is read and
 	# written in one transaction, which takes the database's write lock as it
 	# begins: sends for one row arriving together each see what the one
-	# before wrote, so neither loses the other's event from the window, nor
-	# do two copies of one event both count it and both deliver.
+	# before wrote, so neither loses the other's event, nor do two copies of
+	# one event both count it and both deliver.
 	tx = mochi.db.transaction()
 	existing_notif = tx.row(
-		"select id, read, event, events from notifications where app = ? and topic = ? and object = ?",
+		"select id, read, event from notifications where app = ? and topic = ? and object = ?",
 		app, topic, object
 	)
 	key = (app + ":" + event) if event else ""
 	development_held(topic)
+	# Every event the row has counted is kept in events until it expires,
+	# whatever came after it and whether the row has been read since: one
+	# found there is a replay, which refreshes what the row shows at most and
+	# is never counted or delivered again. A sender with something new to say
+	# sends a new event.
+	counted = event and ((existing_notif and key == existing_notif["event"]) or tx.exists(
+		"select 1 from events where app=? and topic=? and object=? and event=?",
+		app, topic, object, event
+	))
+	if counted and not existing_notif:
+		# The row was cleared since: a replay does not bring it back.
+		tx.rollback()
+		return 1
 	if existing_notif:
 		notif_id = existing_notif["id"]
 		kind = "update"
-		# The row's latest counted events. Until the row is read, one already
-		# among them is a replay, whatever came between; once it is read, only
-		# its last event is, so an event counted before the read notifies
-		# again.
-		recent = notification_recent(existing_notif)
-		window = [existing_notif["event"]] if existing_notif["read"] else recent
-		if count != None and key and (key == existing_notif["event"] or key in window):
+		if count != None and counted:
 			# A state-style send of an event already counted, retried: its
 			# content and state are refreshed, as an event-style replay's are,
 			# but the row stays as read as it was and nothing is delivered
@@ -840,44 +879,35 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 				title, body, content, url, sender, now, count, notif_id
 			)
 		elif count != None:
-			# A read row starts afresh here too: what was counted before the
-			# read is no replay once the row is unread again. The event is
-			# kept as an event-style send keeps it, so its retry is known.
-			if existing_notif["read"]:
-				recent = [existing_notif["event"]] if existing_notif["event"] else []
-			if key:
-				recent = (recent + [key])[-RECENT:]
+			# The event is kept as an event-style send keeps it, so its retry
+			# is known.
 			tx.execute(
-				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=?, fixed=1, event=?, events=? where id=?",
-				title, body, content, url, sender, now, count, key or existing_notif["event"], json.encode(recent), notif_id
+				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=?, fixed=1, event=? where id=?",
+				title, body, content, url, sender, now, count, key or existing_notif["event"], notif_id
 			)
-		elif key and key != existing_notif["event"] and key in window:
+		elif counted and key != existing_notif["event"]:
 			# An earlier event of the row's, replayed: counted already, and not
 			# what the row now shows, so nothing changes.
 			tx.rollback()
 			return 1
-		elif key and existing_notif["event"] == key:
-			# Already counted this event. A replay must still refresh the
-			# content - the sender may be repairing it - but must not advance
-			# the unread count again, and must not re-deliver: core's email,
-			# Pushbullet, ntfy and URL senders carry no event-level dedup, so
-			# a second fire is a second message in the user's mailbox. "refresh"
-			# reaches the hook's websocket write and stops before the fan-out.
+		elif counted:
+			# Already counted this event, the one the row shows. A replay must
+			# still refresh the content - the sender may be repairing it - but
+			# must not advance the unread count again, and must not re-deliver:
+			# core's email, Pushbullet, ntfy and URL senders carry no
+			# event-level dedup, so a second fire is a second message in the
+			# user's mailbox. "refresh" reaches the hook's websocket write and
+			# stops before the fan-out.
 			kind = "refresh"
 			tx.execute(
 				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=? where id=?",
 				title, body, content, url, sender, now, notif_id
 			)
 		else:
-			# Counted afresh after a read, with or without an event: the
-			# window then holds only what is counted from here on.
-			if existing_notif["read"]:
-				recent = [key] if key else []
-			elif key:
-				recent = (recent + [key])[-RECENT:]
+			# Counted, afresh after a read, with or without an event.
 			tx.execute(
-				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=case when read != 0 then 1 else count + 1 end, fixed=0, event=?, events=? where id=?",
-				title, body, content, url, sender, now, key, json.encode(recent), notif_id
+				"update notifications set title=?, body=?, content=?, link=?, sender=?, created=?, read=0, count=case when read != 0 then 1 else count + 1 end, fixed=0, event=? where id=?",
+				title, body, content, url, sender, now, key, notif_id
 			)
 	else:
 		# Key the row by the caller's event id, namespaced by the sending app
@@ -885,9 +915,9 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		notif_id = (app + ":" + event) if event else mochi.uid()
 		kind = "insert"
 		tx.execute(
-			"insert or ignore into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+			"insert or ignore into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
 			notif_id, app, topic, object, title, body, content, url, sender,
-			count if count != None else 1, now, 1 if count != None else 0, key, json.encode([key]) if key else ""
+			count if count != None else 1, now, 1 if count != None else 0, key
 		)
 		# The insert is ignored when the id already keys another row (the
 		# same app reusing an event id under a different topic or object).
@@ -896,10 +926,15 @@ def function_send(context, topic, object="", title="", body="", url="", label=""
 		if not tx.exists("select 1 from notifications where id = ? and topic = ? and object = ?", notif_id, topic, object):
 			notif_id = mochi.uid()
 			tx.execute(
-				"insert into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+				"insert into notifications (id, app, topic, object, title, body, content, link, sender, count, created, read, fixed, event) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
 				notif_id, app, topic, object, title, body, content, url, sender,
-				count if count != None else 1, now, 1 if count != None else 0, key, json.encode([key]) if key else ""
+				count if count != None else 1, now, 1 if count != None else 0, key
 			)
+	if event and not counted:
+		tx.execute(
+			"insert or ignore into events (app, topic, object, event, created) values (?, ?, ?, ?, ?)",
+			app, topic, object, event, now
+		)
 	tx.commit()
 
 	# Fire the commit hook for the write: it emits the websocket event and,
@@ -1414,10 +1449,17 @@ def function_accounts_add(context, type="", **fields):
 	return result
 
 def function_accounts_remove(context, id=0):
+	"""Remove an account and what the notifications hold of it. A hosted
+	account goes only in a request that has passed a step-up, which core
+	asks for itself: the caller's carries across the service call, and this
+	app's own action, which only retires push accounts, asks for none, so
+	core refuses a hosted one there. What is held of the account is forgotten
+	once it is gone, so a refusal leaves its destinations as they were."""
 	if not id:
 		return None
+	removed = mochi.account.remove(id)
 	account_forget(id)
-	return mochi.account.remove(id)
+	return removed
 
 def account_forget(id):
 	"""What the notifications hold of an account: it leaves every category's
@@ -1703,11 +1745,24 @@ def push_queue_if_unifiedpush(account_id, app, topic, object, title, body, url, 
 		account_id, event, subscription, payload, mochi.time.now()
 	)
 
-# Returns queued unifiedpush rows and sweeps rows older than 7 days. Read-only:
-# the phone acks via push_ack after posting, so a crash mid-drain
-# re-drains. subscription is client-asserted - a courtesy filter between one
-# user's devices, not a boundary.
-def push_drain(context, subscription=""):
+# The push accounts registered from a device: the queue rows its drain and
+# its ack reach.
+def device_accounts(device):
+	return [str(acc["id"]) for acc in (mochi.account.list() or []) if acc.get("device") == device]
+
+# How many queued rows one drain answers: the oldest first, the rest on the
+# phone's next drain, once it has acked these. "drain/limit" on a development
+# server.
+DRAIN_LIMIT = 100
+
+# Returns queued unifiedpush rows, the oldest DRAIN_LIMIT, and sweeps rows
+# older than 7 days. Read-only: the phone acks via push_ack after posting, so
+# a crash mid-drain re-drains. accounts, where given, are the calling device's
+# (device_accounts): only their rows are read, so a phone never takes the
+# rows queued for the user's other phones, nor waits behind them for a page.
+# subscription is client-asserted - a courtesy filter between one user's
+# devices, not a boundary.
+def push_drain(context, subscription="", accounts=None):
 	now = mochi.time.now()
 	# Opportunistic TTL sweep: drop rows older than 7 days, regardless of
 	# account or subscriber state. Pattern mirrors the unifiedpush account
@@ -1715,15 +1770,22 @@ def push_drain(context, subscription=""):
 	mochi.db.execute(
 		"delete from queue where created < ?", now - 7 * 86400
 	)
+	conditions = []
+	arguments = []
+	if accounts != None:
+		if not accounts:
+			return []
+		conditions.append("account in (" + ", ".join(["?"] * len(accounts)) + ")")
+		arguments.extend(accounts)
 	if subscription:
-		rows = mochi.db.rows(
-			"select account, event, subscription, payload, created from queue where subscription = ? order by created",
-			subscription
-		) or []
-	else:
-		rows = mochi.db.rows(
-			"select account, event, subscription, payload, created from queue order by created"
-		) or []
+		conditions.append("subscription=?")
+		arguments.append(subscription)
+	where = " where " + " and ".join(conditions) if conditions else ""
+	arguments.append(development("drain/limit", DRAIN_LIMIT))
+	rows = mochi.db.rows(
+		"select account, event, subscription, payload, created from queue" + where + " order by created limit ?",
+		*arguments
+	) or []
 	# Drain's own envelope, not the WebSocket's: that one spells the subscription
 	# sub_id and carries no event. The client parses the two separately - raw
 	# JSON here, Gson there - so a key renamed on one side does not reach the other.
@@ -1737,10 +1799,12 @@ def push_drain(context, subscription=""):
 		})
 	return out
 
-# Deletes the named rows; acking a missing row is a no-op. subscription bounds
-# the delete to one device's rows and is client-asserted - a courtesy filter,
-# not a security boundary.
-def push_ack(context, account_events=None, subscription=""):
+# Deletes the named rows; acking a missing row is a no-op. accounts, where
+# given, are the calling device's (device_accounts): a row of any other
+# account is left for the phone it was queued for. subscription bounds the
+# delete to one device's rows and is client-asserted - a courtesy filter, not
+# a security boundary.
+def push_ack(context, account_events=None, subscription="", accounts=None):
 	if not account_events:
 		return {"acked": 0}
 	acked = 0
@@ -1750,6 +1814,8 @@ def push_ack(context, account_events=None, subscription=""):
 		account = ae.get("account", "")
 		event = ae.get("event", "")
 		if not account or not event:
+			continue
+		if accounts != None and str(account) not in accounts:
 			continue
 		if subscription:
 			mochi.db.execute(
@@ -1834,11 +1900,32 @@ def action_push_inbound(a):
 	the Application Server would read an HTML 200 as a delivered push."""
 	return a.error.label(501, "errors.inbound_not_implemented")
 
+# The push accounts a drain or an ack may reach: the calling device's, where
+# its Device header names a device the user has registered, else None for the
+# whole queue, as a client from before it sent the header on these calls
+# expects. Kept for one release; a client sending the header then always
+# names its device.
+def push_accounts(a):
+	device = device_header(a)
+	if not device:
+		return None
+	return device_accounts(device)
+
 def action_push_drain(a):
 	"""Return queued unifiedpush events. Read-only: the phone posts push/ack with the
-	(account, event) pairs it delivered. subscription=<id> limits to one device."""
+	(account, event) pairs it delivered. Only the calling device's rows, where
+	its Device header names it (push_accounts); subscription=<id> limits to one
+	subscription."""
 	subscription = a.input("subscription", "").strip()
-	return {"data": push_drain(None, subscription=subscription) or []}
+	device = device_header(a)
+	accounts = device_accounts(device) if device else None
+	answer = {"data": push_drain(None, subscription=subscription, accounts=accounts) or []}
+	# Names the device the rows are filtered for, so the phone knows none of
+	# them is another phone's and may ack one it cannot deliver. Absent, the
+	# answer is the whole queue.
+	if device:
+		answer["device"] = device
+	return answer
 
 def action_push_ack(a):
 	"""Delete acknowledged rows from the push queue. Body: events=<JSON
@@ -1852,4 +1939,4 @@ def action_push_ack(a):
 	if type(events) != "list" or len(events) > 1000:
 		return a.error.label(400, "errors.invalid_subscription")
 	subscription = a.input("subscription", "").strip()
-	return {"data": push_ack(None, account_events=events, subscription=subscription) or {"acked": 0}}
+	return {"data": push_ack(None, account_events=events, subscription=subscription, accounts=push_accounts(a)) or {"acked": 0}}
